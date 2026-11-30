@@ -112,7 +112,7 @@ const LIVELLI_PRODOTTO = ["pieno", "metà", "quasi finito", "finito"];
 /* Un prodotto finito senza confezioni di scorta sparisce dallo scaffale: resta solo nella lista della spesa, e torna quando lo compri. */
 const sulloScaffale = p => !(p.livello === "finito" && !((p.scorta || 0) > 0));
 const XP_SOGLIE = [0, 200, 450, 750, 1100, 1500, 2000];
-const VERSIONE_APP = "3.44.3";
+const VERSIONE_APP = "3.45.0";
 const LV_ACC = 3; /* dal livello 3 il primo accessorio per animali è un regalo; gli altri si comprano */
 const PREZZO_ACC = { collare: 30, fiocco: 30, campanellino: 30, sciarpa: 40, medaglione: 40, occhiali: 40, strega: 50, corona: 60 };
 const LV_ANIMALE = 2; /* dal livello 2 il primo animale è un regalo; gli altri si comprano con le monete */
@@ -2229,6 +2229,8 @@ const CATALOGO = [
   ["balcone", "Sistemare e pulire balcone", "ricorrente", 90, 120, 5, 5]
 ].map(([tipo, nome, t, freq, minuti, diff, sbatti]) => ({ tipo, nome, t, freq, minuti, diff, sbatti }));
 const STANZE_STD = ["Bagno", "Camera", "Cucina", "Salotto", "Ingresso", "Sgabuzzino", "Balcone"];
+/* Altre stanze da proporre nel primo avvio: tutte hanno immagine e posti per gli oggetti già controllati in entrambe le dimore. */
+const STANZE_PROPOSTE = ["Cucina-soggiorno", "Studio", "Lavanderia", "Cantina", "Terrazzo", "Giardino"];
 const FREQ_OPZ = [["3", "ogni 3 giorni"], ["7", "ogni settimana"], ["14", "ogni 2 settimane"], ["30", "ogni mese"], ["60", "ogni 2 mesi"], ["90", "ogni 3 mesi"], ["180", "ogni 6 mesi"], ["365", "ogni anno"], ["occorrenza", "all'occorrenza"], ["occasionale", "una volta sola"]];
 const freqDi = x => x.t === "ricorrente" ? String(x.freq) : x.t;
 const riepilogo = x => `${(FREQ_OPZ.find(o => o[0] === freqDi(x)) || ["", x.t])[1]} · ${x.minuti} min · difficoltà ${x.diff} · sbatti ${x.sbatti} · ${puntiBase(x.minuti, x.diff, x.sbatti)} punti`;
@@ -2243,7 +2245,7 @@ function apriSetup(solo) {
     const vecchi = D.items.filter(x => x.custom), out = [];
     for (const c of CATALOGO) {
       if (esistenti.has(c.nome.toLowerCase())) continue;
-      const stanza = c.tipo === "casa" ? "Tutta la casa" : D.stanze.find(r => tipoDa(r) === c.tipo); if (!stanza) continue;
+      const stanza = c.tipo === "casa" ? "Tutta la casa" : D.stanze.find(r => tipoDa(r) === c.tipo) || ((c.tipo === "cucina" || c.tipo === "soggiorno") ? D.stanze.find(r => tipoDa(r) === "cucina_soggiorno") : null); if (!stanza) continue;
       const prima = D.items.find(x => !x.custom && x.nome === c.nome);
       out.push({ ...c, stanza, sel: prima ? prima.sel : true, ...(prima && prima.mod ? { t: prima.t, freq: prima.freq, minuti: prima.minuti, diff: prima.diff, sbatti: prima.sbatti, mod: true } : {}) });
     }
@@ -2256,13 +2258,13 @@ function apriSetup(solo) {
         <p class="muted small" style="margin:0">Tre cose veloci: il nome, la dimora e le stanze. Poi scegli le faccende.</p>
         <div class="field"><label for="stNome">Nome della casa</label><input type="text" id="stNome" maxlength="40" value="${esc(D.nome)}"></div>
         <div class="field"><span class="lab">Dimora</span>${radio("stDim", dimore.map(k => [k, DIMORE[k].replace(/^(Il|La|L') ?/, "")]), D.dimora)}<span class="muted small">Le altre dimore arrivano presto: la pianta resta la stessa.</span></div>
-        <div class="field"><span class="lab">Stanze</span><div class="radios">${[...new Set([...STANZE_STD, ...D.stanze])].map(r => `<label><input type="checkbox" name="stSt" value="${esc(r)}" ${D.stanze.includes(r) ? "checked" : ""}><span>${esc(r)}</span></label>`).join("")}</div>
+        <div class="field"><span class="lab">Stanze</span><div class="radios">${[...new Set([...STANZE_STD, ...STANZE_PROPOSTE, ...D.stanze])].map(r => `<label><input type="checkbox" name="stSt" value="${esc(r)}" ${D.stanze.includes(r) ? "checked" : ""}><span>${esc(r)}</span></label>`).join("")}</div>
           <div class="row-actions"><input type="text" id="stNuova" maxlength="30" placeholder="Un'altra stanza" style="flex:1;min-width:0;background:var(--night);border:1px solid var(--seam);border-radius:10px;padding:10px 12px"><button class="btn" id="stAdd">Aggiungi</button></div>
           <span class="muted small">La pianta si disegna poi dalle impostazioni.</span></div>
         <div class="sheet-actions"><button class="btn ghost" data-close>Salta</button><button class="btn prime" id="stAvanti">Avanti</button></div>`;
       P.querySelector("#stAdd").onclick = () => { aggiorna1(); const n = P.querySelector("#stNuova").value.trim(); if (n && !D.stanze.includes(n) && n !== "Tutta la casa") D.stanze.push(n); passo1(); };
       P.querySelector("#stAvanti").onclick = () => { aggiorna1(); if (!D.stanze.length) { toast("Scegli almeno una stanza"); return; } D.passo = 2; costruisci(); passo2(); };
-      P.querySelectorAll("[data-close]").forEach(b => b.onclick = chiudiSheet);
+      P.querySelectorAll("[data-close]").forEach(b => b.onclick = () => { db.doc("config/casa").update({ setupFatto: true }).catch(() => {}); chiudiSheet(); toast("Le faccende le aggiungi quando vuoi da Impostazioni"); });
     };
     const aggiorna1 = () => { D.nome = (P.querySelector("#stNome").value.trim() || "La mia casa"); D.dimora = val(P, "stDim") || D.dimora; D.stanze = [...P.querySelectorAll('[name="stSt"]:checked')].map(x => x.value); };
     const riga = (x, i) => `<div class="cat-row"><div class="cat-top"><label class="rst"><input type="checkbox" data-i="${i}" ${x.sel ? "checked" : ""}> <span><b>${esc(x.nome)}</b><br><span class="muted small" id="rp${i}">${esc(riepilogo(x))}</span></span></label><button class="btn sm ghost" data-mod="${i}">Cambia</button></div>
@@ -2311,9 +2313,20 @@ function apriSetup(solo) {
           const now = Date.now();
           if (!solo) await db.doc("config/casa").update({ nome: D.nome, dimora: D.dimora, stanze: D.stanze.filter(r => r !== "Tutta la casa"), setupFatto: true });
           for (let k = 0; k < scelte.length; k += 10) await Promise.all(scelte.slice(k, k + 10).map(x => db.collection("faccende").add({ nome: x.nome, stanza: x.stanza, minuti: x.minuti, diff: x.diff, sbatti: x.sbatti, tipo: x.t, freq: x.t === "ricorrente" ? x.freq : null, base: now, attiva: true })));
-          chiudiSheet(); toast(scelte.length ? `${scelte.length} faccende pronte` : "Casa pronta");
+          if (solo || !casa || !casa.codice) { chiudiSheet(); toast(scelte.length ? `${scelte.length} faccende pronte` : "Casa pronta"); } else passo3(scelte.length);
         } catch (e) { b.disabled = false; b.textContent = "Riprova"; errore(e); }
       };
+    };
+    /* Ultimo passo del primo avvio: il codice per far entrare chi abita con te nella stessa casa. */
+    const passo3 = n => {
+      const testo = `Entra nella nostra casa su Our little world: scegli "Entra con un codice" e scrivi ${casa.codice}`;
+      P.innerHTML = `<h2>Casa pronta</h2>
+        <p class="muted small" style="margin:0">${n ? `${n} faccende create. ` : ""}Chi abita con te entra nella stessa casa dalla schermata "La tua casa", con "Entra con un codice".</p>
+        <div class="field"><span class="lab">Codice invito</span><div class="row-actions" style="align-items:center"><b style="flex:1;letter-spacing:.08em;font-size:1.25em">${esc(casa.codice)}</b><button class="btn sm" id="stCopia">Copia</button>${navigator.share ? '<button class="btn sm" id="stCondividi">Condividi</button>' : ""}</div><span class="muted small">Lo ritrovi sempre in Impostazioni.</span></div>
+        <div class="sheet-actions"><button class="btn prime" id="stFine">Inizia</button></div>`;
+      P.querySelector("#stCopia").onclick = async () => { try { await navigator.clipboard.writeText(casa.codice); toast("Codice copiato: " + casa.codice); } catch (e) { toast("Il codice è " + casa.codice); } };
+      const cond = P.querySelector("#stCondividi"); if (cond) cond.onclick = () => { navigator.share({ text: testo }).catch(() => {}); };
+      P.querySelector("#stFine").onclick = chiudiSheet;
     };
     /* Modifiche ai campi delle faccende: aggiorna in tempo reale il riepilogo. */
     P.addEventListener("change", e => {
