@@ -60,6 +60,10 @@ create policy "dati della mia casa" on public.docs
 grant usage on schema public to authenticated;
 grant select on public.casa, public.membri_casa to authenticated;
 grant select, insert, update, delete on public.docs to authenticated;
+-- La funzione delle notifiche entra con la chiave di servizio: anche lei ha bisogno dei permessi espliciti.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.docs to service_role;
+grant select on public.casa, public.membri_casa to service_role;
 
 revoke insert, update, delete on public.casa, public.membri_casa from anon, authenticated;
 revoke all on public.docs from anon;
