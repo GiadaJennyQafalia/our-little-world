@@ -112,7 +112,7 @@ const LIVELLI_PRODOTTO = ["pieno", "metà", "quasi finito", "finito"];
 /* Un prodotto finito senza confezioni di scorta sparisce dallo scaffale: resta solo nella lista della spesa, e torna quando lo compri. */
 const sulloScaffale = p => !(p.livello === "finito" && !((p.scorta || 0) > 0));
 const XP_SOGLIE = [0, 200, 450, 750, 1100, 1500, 2000];
-const VERSIONE_APP = "3.45.1";
+const VERSIONE_APP = "3.45.2";
 const LV_ACC = 3; /* dal livello 3 il primo accessorio per animali è un regalo; gli altri si comprano */
 const PREZZO_ACC = { collare: 30, fiocco: 30, campanellino: 30, sciarpa: 40, medaglione: 40, occhiali: 40, strega: 50, corona: 60 };
 const LV_ANIMALE = 2; /* dal livello 2 il primo animale è un regalo; gli altri si comprano con le monete */
@@ -530,9 +530,20 @@ function pianiDaPianta(pi) {
   for (const r of rs) { const c = pi[r].y + pi[r].h / 2; let k = 0; ys.forEach((y, i) => { if (y < c) k = i; }); out[k].push(r); }
   return out.map(f => f.sort((a, b) => pi[a].x - pi[b].x)).filter(f => f.length);
 }
+/* I piani di partenza ricalcano il disegno intero del castello (stessi tipi, stesso ordine)? */
+const comeSezione = (P, pi) => P.length === TIPI_SEZIONE.length && P.every((f, i) => f.length === TIPI_SEZIONE[i].length && f.every((r, j) => { const t = tipoDi(r, pi), v = TIPI_SEZIONE[i][j]; return t === v || RIPIEGO[t] === v; }));
+/* Senza piani salvati: la casa standard usa il disegno intero; ogni altra casa si dispone da sola, senza vuoti (ricordato finché le stanze non cambiano). */
+let cacheAuto = { k: "", P: null };
+function pianiPartenza(pi) {
+  const P0 = pianiDaPianta(pi); if (comeSezione(P0, pi)) return P0;
+  const T = {}; for (const r of Object.keys(pi)) T[r] = tipoDi(r, pi);
+  const dim = S.config && SKIN[S.config.dimora] ? S.config.dimora : "castello", k = dim + "|" + JSON.stringify(T);
+  if (cacheAuto.k !== k) cacheAuto = { k, P: disponiAuto(T, dim) };
+  return cacheAuto.P;
+}
 function piani() {
   const pi = pianta(), salv = S.config && S.config.piani, visti = new Set(), out = [];
-  for (const f of (Array.isArray(salv) && salv.length ? salv : pianiDaPianta(pi))) {
+  for (const f of (Array.isArray(salv) && salv.length ? salv : pianiPartenza(pi))) {
     const r = (Array.isArray(f) ? f : []).filter(x => pi[x] && !visti.has(x)); r.forEach(x => visti.add(x)); out.push(r);
   }
   const nuove = Object.keys(pi).filter(x => !visti.has(x));
