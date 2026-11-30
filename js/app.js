@@ -2797,7 +2797,7 @@ async function trovaCasa() {
   const { data, error } = await sb.from("membri_casa").select("casa_id, casa(id, nome, codice)").eq("user_id", utente.id);
   if (error) {
     console.error(error);
-    schermata(`${stemma}<h2>Nessuna connessione</h2><p class="muted small">Non riesco a leggere la tua casa. Controlla la connessione e riapri l'app.</p><button class="btn prime big" id="cRiprova">Riprova</button>`, g => { g.querySelector("#cRiprova").onclick = () => location.reload(); });
+    schermata(`${stemma}<h2>Nessuna connessione</h2><p class="muted small">Non riesco a leggere la tua casa. Controlla la connessione e riapri l'app.</p><p class="err small">${esc((error.code ? error.code + " · " : "") + (error.message || ""))}</p><button class="btn prime big" id="cRiprova">Riprova</button>`, g => { g.querySelector("#cRiprova").onclick = () => location.reload(); });
     return null;
   }
   const case_ = (data || []).map(r => r.casa).filter(Boolean);
