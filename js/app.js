@@ -112,7 +112,7 @@ const LIVELLI_PRODOTTO = ["pieno", "metà", "quasi finito", "finito"];
 /* Un prodotto finito senza confezioni di scorta sparisce dallo scaffale: resta solo nella lista della spesa, e torna quando lo compri. */
 const sulloScaffale = p => !(p.livello === "finito" && !((p.scorta || 0) > 0));
 const XP_SOGLIE = [0, 200, 450, 750, 1100, 1500, 2000];
-const VERSIONE_APP = "3.45.0";
+const VERSIONE_APP = "3.45.1";
 const LV_ACC = 3; /* dal livello 3 il primo accessorio per animali è un regalo; gli altri si comprano */
 const PREZZO_ACC = { collare: 30, fiocco: 30, campanellino: 30, sciarpa: 40, medaglione: 40, occhiali: 40, strega: 50, corona: 60 };
 const LV_ANIMALE = 2; /* dal livello 2 il primo animale è un regalo; gli altri si comprano con le monete */
@@ -542,6 +542,34 @@ function piani() {
 const GAP_X = 14, GAP_Y = 18, H_PIANO = 280;
 /* Proporzione (larghezza/altezza) del disegno di una stanza; gli esterni stretti e alti non scendono sotto 0.3. */
 function quota(sk, tipo) { const tes = tessera(sk, tipo), [tw, th] = tes.dim || [720, 676]; return { tes, k: Math.max(.3, tw / th) }; }
+/* Disposizione automatica: divide le stanze in piani perché ogni piano riempia la larghezza senza vuoti ai lati
+   e tutti i piani abbiano più o meno la stessa altezza. tipi = { nome: tipo }. Prova tutte le divisioni (fino a 11 stanze), altrimenti riempie il piano più corto. */
+function disponiAuto(tipi, dim) {
+  const sk = SKIN[dim] || SKIN.castello, AW = sk.cornice.area[1] - sk.cornice.area[0];
+  const R = Object.keys(tipi).map(r => ({ r, t: tipi[r], k: quota(sk, tipi[r]).k })).sort((a, b) => b.k - a.k);
+  const altezza = f => (AW - GAP_X * (f.length - 1)) / f.reduce((t, q) => t + q.k, 0);
+  const costo = P => {
+    const h = P.map(altezza), m = h.reduce((a, b) => a + b, 0) / h.length;
+    let c = h.reduce((a, x) => a + (x - m) ** 2, 0) / h.length;
+    for (const x of h) { if (x > H_PIANO) c += 40 * (x - H_PIANO) ** 2 / 100; if (x < 150) c += 6 * (150 - x) ** 2; } /* vuoti ai lati, stanze troppo piccole */
+    return c + 8 * Math.abs(m - 215);                                                                              /* né troppo basse né troppo alte */
+  };
+  let best = null, bestC = Infinity;
+  const prova = P => { const c = costo(P); if (c < bestC) { bestC = c; best = P.map(f => [...f]); } };
+  if (R.length <= 11) {
+    const P = [];
+    const giro = i => {
+      if (i === R.length) { if (P.length >= 1 && P.length <= 4) prova(P); return; }
+      for (const f of P) { f.push(R[i]); giro(i + 1); f.pop(); }
+      if (P.length < 4) { P.push([R[i]]); giro(i + 1); P.pop(); }
+    };
+    giro(0);
+  } else for (let n = 2; n <= 5; n++) { const P = Array.from({ length: n }, () => []); for (const q of R) P.reduce((a, f) => (f.reduce((t, x) => t + x.k, 0) < a.reduce((t, x) => t + x.k, 0) ? f : a)).push(q); prova(P); }
+  /* Ordine dei piani: notte in alto, ingresso in basso; dentro il piano l'ingresso a sinistra, gli esterni ai lati, il corridoio al centro. */
+  const peso = f => f.some(q => q.t === "ingresso") ? 9 : f.some(q => q.t === "camera" || q.t === "bagno") ? (f.some(q => q.t === "soggiorno" || q.t === "cucina_soggiorno") ? 4 : 0) : 5;
+  const pos = q => q.t === "ingresso" ? 0 : ESTERNI.includes(q.t) ? 9 : q.t === "corridoio" ? 5 : q.t === "camera" ? 2 : q.t === "bagno" ? 1 : 4;
+  return best.sort((a, b) => peso(a) - peso(b)).map(f => f.sort((a, b) => pos(a) - pos(b)).map(q => q.r));
+}
 function vistaLayout(dim, P = piani(), pi = pianta()) {
   const sk = SKIN[dim] || SKIN.castello, cr = sk.cornice, [a0, a1] = cr.area, AW = a1 - a0, celle = {};
   const ot = cr.tetto[2] || 0;                       // quanto il tetto scende sopra l'apertura (le stanze partono dove l'apertura comincia)
@@ -2137,7 +2165,7 @@ function apriImpostazioni() {
     <div class="field"><span class="lab">Crediti</span><button class="btn ghost" id="sCrediti">Chi ha disegnato i personaggi</button></div>
     <div class="field"><span class="lab">Dati</span><div class="row-actions"><button class="btn" id="sCsv">Scarica i dati (CSV)</button><button class="btn ghost danger" id="sReset">Reset</button></div><span class="muted small">Il CSV contiene faccende, missioni fatte, punti, premi e spesa. "Reset" riporta l'app a come nuova.</span></div>
     <div class="field"><span class="lab">Schermata d'ingresso</span><label class="rst"><input type="checkbox" id="sIngresso" ${ingressoAttivo() ? "checked" : ""}> <span>Mostrala a ogni apertura su questo telefono</span></label></div>
-    <div class="field"><span class="lab">Codice invito</span><div class="row-actions" style="align-items:center"><b style="flex:1;letter-spacing:.08em">${esc(casa ? casa.codice : "")}</b><button class="btn sm" id="sCodice">Copia</button></div><span class="muted small">Mandalo a chi abita con te: lo scrive in "Entra con un codice" ed entra in questa casa. Gli altri non vedono i vostri dati.</span></div>
+    <div class="field"><span class="lab">Codice invito</span><div class="row-actions" style="align-items:center"><b style="user-select:all;-webkit-user-select:all;flex:1;letter-spacing:.08em">${esc(casa ? casa.codice : "")}</b><button class="btn sm" id="sCodice">Copia</button></div><span class="muted small">Mandalo a chi abita con te: lo scrive in "Entra con un codice" ed entra in questa casa. Gli altri non vedono i vostri dati.</span></div>
     <div class="field"><span class="lab">Versione</span><span class="muted small">Our little world ${VERSIONE_APP}</span></div>
     <div class="field"><span class="lab">Account</span><div class="row-actions" style="align-items:center"><span class="muted small" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(utente ? utente.email : "")}</span><button class="btn sm ghost" id="sEsci">Esci</button></div></div>
     <div class="sheet-actions"><button class="btn ghost" data-close>Chiudi</button><button class="btn prime" id="sSalva">Salva</button></div>`, sh => {
@@ -2145,7 +2173,7 @@ function apriImpostazioni() {
     sh.querySelector("#sNotifiche").onclick = () => apriNotifiche();
     sh.querySelector("#sIngresso").onchange = e => { try { localStorage.setItem("olw-ingresso", e.target.checked ? "si" : "no"); } catch (x) {} toast(e.target.checked ? "La schermata d'ingresso comparirà all'apertura" : "L'app si aprirà direttamente nella dimora"); };
     sh.querySelector("#sCrediti").onclick = () => apriCrediti();
-    sh.querySelector("#sCodice").onclick = async () => { try { await navigator.clipboard.writeText(casa.codice); toast("Codice copiato: " + casa.codice); } catch (e) { toast("Il codice è " + casa.codice); } };
+    sh.querySelector("#sCodice").onclick = () => copiaCodice();
     sh.querySelector("#sCsv").onclick = () => esportaCsv();
     sh.querySelector("#sCat").onclick = () => apriSetup(true);
     sh.querySelector("#sReset").onclick = () => apriReset();
@@ -2235,6 +2263,15 @@ const FREQ_OPZ = [["3", "ogni 3 giorni"], ["7", "ogni settimana"], ["14", "ogni 
 const freqDi = x => x.t === "ricorrente" ? String(x.freq) : x.t;
 const riepilogo = x => `${(FREQ_OPZ.find(o => o[0] === freqDi(x)) || ["", x.t])[1]} · ${x.minuti} min · difficoltà ${x.diff} · sbatti ${x.sbatti} · ${puntiBase(x.minuti, x.diff, x.sbatti)} punti`;
 
+/* Copia il codice invito: prima gli appunti moderni, poi il metodo vecchio (accettato da più browser e dalle app aperte dentro altre app). */
+async function copiaCodice() {
+  const c = casa && casa.codice; if (!c) return;
+  try { await navigator.clipboard.writeText(c); toast("Codice copiato: " + c); return; } catch (e) {}
+  const t = document.createElement("textarea"); t.value = c; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.appendChild(t); t.select(); t.setSelectionRange(0, c.length);
+  let ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+  t.remove(); toast(ok ? "Codice copiato: " + c : "Copia non riuscita: il codice è " + c);
+}
 /* solo = true: aggiunge faccende classiche a una casa che esiste già (salta il passo "la tua casa"). */
 function apriSetup(solo) {
   const cfg = S.config || {};
@@ -2311,7 +2348,13 @@ function apriSetup(solo) {
         const b = P.querySelector("#stSalva"); b.disabled = true; b.textContent = "Creo…";
         try {
           const now = Date.now();
-          if (!solo) await db.doc("config/casa").update({ nome: D.nome, dimora: D.dimora, stanze: D.stanze.filter(r => r !== "Tutta la casa"), setupFatto: true });
+          if (!solo) {
+            const nomi = D.stanze.filter(r => r !== "Tutta la casa"), agg = { nome: D.nome, dimora: D.dimora, stanze: nomi, setupFatto: true };
+            const base = nomi.length === STANZE_STD.length && STANZE_STD.every(r => nomi.includes(r));
+            if (!base) { const T = { "Tutta la casa": "corridoio" }; nomi.forEach(r => { T[r] = PIANTA_BASE[r] ? PIANTA_BASE[r].tipo : tipoDa(r); }); const P = disponiAuto(T, D.dimora), pi = {};
+              P.forEach((f, y) => f.forEach((r, x) => { if (r !== "Tutta la casa") pi[r] = { tipo: T[r], x, y, w: 1, h: 1 }; })); agg.piani = P; agg.pianta = pi; }
+            await db.doc("config/casa").update(agg);
+          }
           for (let k = 0; k < scelte.length; k += 10) await Promise.all(scelte.slice(k, k + 10).map(x => db.collection("faccende").add({ nome: x.nome, stanza: x.stanza, minuti: x.minuti, diff: x.diff, sbatti: x.sbatti, tipo: x.t, freq: x.t === "ricorrente" ? x.freq : null, base: now, attiva: true })));
           if (solo || !casa || !casa.codice) { chiudiSheet(); toast(scelte.length ? `${scelte.length} faccende pronte` : "Casa pronta"); } else passo3(scelte.length);
         } catch (e) { b.disabled = false; b.textContent = "Riprova"; errore(e); }
@@ -2322,9 +2365,9 @@ function apriSetup(solo) {
       const testo = `Entra nella nostra casa su Our little world: scegli "Entra con un codice" e scrivi ${casa.codice}`;
       P.innerHTML = `<h2>Casa pronta</h2>
         <p class="muted small" style="margin:0">${n ? `${n} faccende create. ` : ""}Chi abita con te entra nella stessa casa dalla schermata "La tua casa", con "Entra con un codice".</p>
-        <div class="field"><span class="lab">Codice invito</span><div class="row-actions" style="align-items:center"><b style="flex:1;letter-spacing:.08em;font-size:1.25em">${esc(casa.codice)}</b><button class="btn sm" id="stCopia">Copia</button>${navigator.share ? '<button class="btn sm" id="stCondividi">Condividi</button>' : ""}</div><span class="muted small">Lo ritrovi sempre in Impostazioni.</span></div>
+        <div class="field"><span class="lab">Codice invito</span><div class="row-actions" style="align-items:center"><b style="user-select:all;-webkit-user-select:all;flex:1;letter-spacing:.08em;font-size:1.25em">${esc(casa.codice)}</b><button class="btn sm" id="stCopia">Copia</button>${navigator.share ? '<button class="btn sm" id="stCondividi">Condividi</button>' : ""}</div><span class="muted small">Lo ritrovi sempre in Impostazioni.</span></div>
         <div class="sheet-actions"><button class="btn prime" id="stFine">Inizia</button></div>`;
-      P.querySelector("#stCopia").onclick = async () => { try { await navigator.clipboard.writeText(casa.codice); toast("Codice copiato: " + casa.codice); } catch (e) { toast("Il codice è " + casa.codice); } };
+      P.querySelector("#stCopia").onclick = () => copiaCodice();
       const cond = P.querySelector("#stCondividi"); if (cond) cond.onclick = () => { navigator.share({ text: testo }).catch(() => {}); };
       P.querySelector("#stFine").onclick = chiudiSheet;
     };
@@ -2451,7 +2494,7 @@ function apriPianta() {
     <div id="pAnte" class="pianta-ante"></div>
     <div id="pInfo" class="pianta-info"></div>
     <div class="field"><label for="pNuova">Aggiungi una stanza</label><div class="row-actions"><select id="pNuova" style="flex:1;min-width:0"><option value="">Scegli il tipo…</option>${opzTipi("")}</select><button class="btn" id="pAdd">Aggiungi</button></div><span class="muted small">Va nel piano della stanza selezionata, altrimenti nell'ultimo.</span></div>
-    <button class="btn ghost sm" id="pPiano">+ Aggiungi un piano in fondo</button>
+    <div class="row-actions"><button class="btn ghost sm" id="pPiano">+ Aggiungi un piano in fondo</button><button class="btn sm" id="pAuto">Disponi in automatico</button></div>
     <div class="sheet-actions"><button class="btn ghost" data-close>Annulla</button><button class="btn prime" id="pSalva">Salva la pianta</button></div>`, sh => {
     const ante = sh.querySelector("#pAnte"), info = sh.querySelector("#pInfo");
     const ridisegna = () => {
@@ -2489,6 +2532,7 @@ function apriPianta() {
       sel = n; s.value = ""; ridisegna();
     };
     sh.querySelector("#pPiano").onclick = () => { F.push([]); ridisegna(); };
+    sh.querySelector("#pAuto").onclick = () => { const T = {}; F.flat().forEach(r => { T[r] = tipoDi(r, D); }); F.splice(0, F.length, ...disponiAuto(T, dimoraMia())); sel = null; ridisegna(); toast("Stanze ridistribuite: salva se ti piace"); };
     sh.querySelector("#pSalva").onclick = async () => {
       try {
         const P = F.filter(f => f.length), nomi = Object.keys(D).filter(r => r !== "Tutta la casa");
