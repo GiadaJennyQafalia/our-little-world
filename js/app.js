@@ -2873,7 +2873,7 @@ async function avvio() {
   const coll = (name, key, q) => (q || db.collection(name)).onSnapshot(s => { S[key] = s.docs.map(d => ({ id: d.id, ...d.data() })); if (key in S.loaded) S.loaded[key] = true; render(); }, err => { console.error(name, err); errore(err); });
   db.doc("config/casa").onSnapshot(s => {
     S.config = s.exists ? s.data() : null; S.loaded.config = true;
-    if (!s.exists) db.doc("config/casa").set({ nome: "Our little world", dimora: "castello", stanze: ["Bagno", "Camera", "Cucina", "Salotto", "Ingresso"] }).catch(errore);
+    if (!s.exists) db.doc("config/casa").set({ nome: (casa && casa.nome) || "Our little world", dimora: "castello", stanze: ["Bagno", "Camera", "Cucina", "Salotto", "Ingresso"] }).catch(errore);
     render();
   }, err => { console.error(err); errore(err); });
   coll("faccende", "faccende");
