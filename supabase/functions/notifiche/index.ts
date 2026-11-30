@@ -1,6 +1,7 @@
 // Our little world · notifiche push
-// Si avvia ogni 5 minuti (pg_cron → pg_net). Legge i dati della casa, guarda cosa va comunicato a ciascun telefono iscritto
-// (collezione "push" nella tabella docs) e manda le notifiche: ognuno riceve solo le sue.
+// Si avvia ogni 5 minuti (pg_cron → pg_net). Per ogni casa che ha almeno un telefono iscritto (collezione "push" nella tabella docs)
+// legge SOLO i dati di quella casa, guarda cosa va comunicato a ciascun telefono e manda le notifiche: ognuno riceve solo le sue,
+// e nessuna casa vede i nomi, le faccende o le sfide di un'altra.
 // Segreti richiesti (Edge Functions → Secrets): VAPID_PUBLIC, VAPID_PRIVATE, CRON_SECRET.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
@@ -9,19 +10,22 @@ const DAY = 86400000, HOUR = 3600000;
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 webpush.setVapidDetails("https://giadajennyqafalia.github.io/our-little-world/", Deno.env.get("VAPID_PUBLIC")!, Deno.env.get("VAPID_PRIVATE")!);
 
-type Doc = { id: string; data: any };
-async function tutti(coll: string): Promise<Doc[]> {
+type Doc = { id: string; data: any; casa_id?: string };
+/** Tutti i documenti di una collezione; con casa, solo quelli di quella casa. */
+async function tutti(coll: string, casa?: string): Promise<Doc[]> {
   const out: Doc[] = [];
   for (let da = 0; ; da += 1000) {
-    const { data, error } = await sb.from("docs").select("id,data").eq("coll", coll).range(da, da + 999);
+    let q = sb.from("docs").select("id,data,casa_id").eq("coll", coll);
+    if (casa) q = q.eq("casa_id", casa);
+    const { data, error } = await q.order("id").range(da, da + 999);
     if (error) throw error;
     out.push(...data);
     if (data.length < 1000) break;
   }
   return out;
 }
-async function salva(coll: string, id: string, data: any) {
-  const { error } = await sb.from("docs").upsert({ coll, id, data, updated_at: new Date().toISOString() });
+async function salva(casa: string, coll: string, id: string, data: any) {
+  const { error } = await sb.from("docs").upsert({ casa_id: casa, coll, id, data, updated_at: new Date().toISOString() });
   if (error) throw error;
 }
 
@@ -38,10 +42,21 @@ const inSilenzio = (min: number, s: any) => { if (!s || !s.on) return false; con
 Deno.serve(async (req) => {
   if (req.headers.get("x-cron-secret") !== Deno.env.get("CRON_SECRET")) return new Response("no", { status: 401 });
   const now = Date.now();
-  const subs = await tutti("push");
-  if (!subs.length) return Response.json({ iscritti: 0 });
+  const tuttiSubs = await tutti("push");
+  if (!tuttiSubs.length) return Response.json({ iscritti: 0 });
+  const perCasa = new Map<string, Doc[]>();
+  for (const s of tuttiSubs) if (s.casa_id) { if (!perCasa.has(s.casa_id)) perCasa.set(s.casa_id, []); perCasa.get(s.casa_id)!.push(s); }
+  let inviate = 0, tolte = 0, case_ = 0;
+  for (const [casa, subs] of perCasa) {
+    try { const r = await giroCasa(casa, subs, now); inviate += r.inviate; tolte += r.tolte; case_++; }
+    catch (e) { console.error("casa", casa, e); }   // un problema in una casa non ferma le altre
+  }
+  return Response.json({ iscritti: tuttiSubs.length, case: case_, inviate, tolte });
+});
 
-  const [giocatoriL, faccendeL, sfideL, cfgL, logL] = await Promise.all([tutti("giocatori"), tutti("faccende"), tutti("sfide"), tutti("config"), tutti("pushlog")]);
+/** Un giro di notifiche per una sola casa: legge e scrive solo righe con quel casa_id. */
+async function giroCasa(casa: string, subs: Doc[], now: number) {
+  const [giocatoriL, faccendeL, sfideL, cfgL, logL] = await Promise.all(["giocatori", "faccende", "sfide", "config", "pushlog"].map((c) => tutti(c, casa)));
   const nome = (id: string) => (giocatoriL.find((g) => g.id === id)?.data?.nome) || "L'altra persona";
   const cfg = cfgL.find((c) => c.id === "casa")?.data || {};
   const log: Record<string, any> = logL.find((l) => l.id === "stato")?.data || {};
@@ -49,9 +64,9 @@ Deno.serve(async (req) => {
 
   // Completamenti: tutti (servono per le scadenze) solo se serve; i nuovi si cercano per data.
   let tuttiComp: any[] | null = null;
-  const compTutti = async () => (tuttiComp ??= (await tutti("completamenti")).map((c) => c.data));
+  const compTutti = async () => (tuttiComp ??= (await tutti("completamenti", casa)).map((c) => c.data));
   const compNuovi = async (dopo: number) => {
-    const { data, error } = await sb.from("docs").select("data").eq("coll", "completamenti").gt("data->>ts", String(dopo));
+    const { data, error } = await sb.from("docs").select("data").eq("casa_id", casa).eq("coll", "completamenti").gt("data->>ts", String(dopo));
     if (error) throw error;
     return data.map((r: any) => r.data).filter((c: any) => !c.annullato && c.ts <= now).sort((a: any, b: any) => a.ts - b.ts);
   };
@@ -134,7 +149,7 @@ Deno.serve(async (req) => {
           const k = e.chiave.split("|")[0];
           if (k === "mis") mio.mis = L.ymd; else if (k === "sca") mio.sca = L.ymd; else if (k === "mos") mio.mosse = Number(e.chiave.split("|")[1]); else gia[e.chiave] = now;
         } catch (er: any) {
-          if (er?.statusCode === 404 || er?.statusCode === 410) { await sb.from("docs").delete().eq("coll", "push").eq("id", s.id); delete log[s.id]; tolte++; break; }
+          if (er?.statusCode === 404 || er?.statusCode === 410) { await sb.from("docs").delete().eq("casa_id", casa).eq("coll", "push").eq("id", s.id); delete log[s.id]; tolte++; break; }
           console.error("invio", s.id, er?.statusCode || er);
         }
       }
@@ -143,6 +158,6 @@ Deno.serve(async (req) => {
   }
   // telefoni spenti: ripulisce il registro
   for (const id of Object.keys(log)) if (!subs.find((s) => s.id === id)) delete log[id];
-  await salva("pushlog", "stato", log);
-  return Response.json({ iscritti: subs.length, inviate, tolte });
-});
+  await salva(casa, "pushlog", "stato", log);
+  return { inviate, tolte };
+}
