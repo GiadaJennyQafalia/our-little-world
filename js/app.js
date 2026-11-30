@@ -112,7 +112,7 @@ const LIVELLI_PRODOTTO = ["pieno", "metà", "quasi finito", "finito"];
 /* Un prodotto finito senza confezioni di scorta sparisce dallo scaffale: resta solo nella lista della spesa, e torna quando lo compri. */
 const sulloScaffale = p => !(p.livello === "finito" && !((p.scorta || 0) > 0));
 const XP_SOGLIE = [0, 200, 450, 750, 1100, 1500, 2000];
-const VERSIONE_APP = "3.45.3";
+const VERSIONE_APP = "3.45.4";
 const LV_ACC = 3; /* dal livello 3 il primo accessorio per animali è un regalo; gli altri si comprano */
 const PREZZO_ACC = { collare: 30, fiocco: 30, campanellino: 30, sciarpa: 40, medaglione: 40, occhiali: 40, strega: 50, corona: 60 };
 const LV_ANIMALE = 2; /* dal livello 2 il primo animale è un regalo; gli altri si comprano con le monete */
@@ -2163,7 +2163,7 @@ async function apriNotifiche() {
         if (nuove.on) { if (Notification.permission !== "granted") { toast("Serve il permesso per le notifiche"); return; } await pushIscrivi(nuove); }
         else await pushSpegni();
         chiudiSheet(); toast(nuove.on ? "Notifiche attive su questo telefono" : "Notifiche spente su questo telefono");
-      } catch (e) { console.error("push", e); toast("Non sono riuscita ad attivare le notifiche. Riprova."); }
+      } catch (e) { console.error("push", e); toast("Non sono riuscita ad attivare le notifiche (" + [e && e.name, e && (e.code || e.message)].filter(Boolean).join(": ").slice(0, 120) + ")"); }
     };
   });
 }
