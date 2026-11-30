@@ -55,6 +55,12 @@ create policy "dati della mia casa" on public.docs
   with check (casa_id in (select public.mie_case()));
 
 -- Case e membri si creano solo con le due funzioni qui sotto, mai a mano dall'app.
+-- Permessi di base (i progetti Supabase nuovi non li danno più da soli).
+-- Chi può vedere cosa lo decidono comunque le regole RLS sopra.
+grant usage on schema public to authenticated;
+grant select on public.casa, public.membri_casa to authenticated;
+grant select, insert, update, delete on public.docs to authenticated;
+
 revoke insert, update, delete on public.casa, public.membri_casa from anon, authenticated;
 revoke all on public.docs from anon;
 
