@@ -112,7 +112,7 @@ const LIVELLI_PRODOTTO = ["pieno", "metà", "quasi finito", "finito"];
 /* Un prodotto finito senza confezioni di scorta sparisce dallo scaffale: resta solo nella lista della spesa, e torna quando lo compri. */
 const sulloScaffale = p => !(p.livello === "finito" && !((p.scorta || 0) > 0));
 const XP_SOGLIE = [0, 200, 450, 750, 1100, 1500, 2000];
-const VERSIONE_APP = "3.45.4";
+const VERSIONE_APP = "3.45.5";
 const LV_ACC = 3; /* dal livello 3 il primo accessorio per animali è un regalo; gli altri si comprano */
 const PREZZO_ACC = { collare: 30, fiocco: 30, campanellino: 30, sciarpa: 40, medaglione: 40, occhiali: 40, strega: 50, corona: 60 };
 const LV_ANIMALE = 2; /* dal livello 2 il primo animale è un regalo; gli altri si comprano con le monete */
@@ -2180,6 +2180,7 @@ function apriImpostazioni() {
     <div class="field"><span class="lab">Dati</span><div class="row-actions"><button class="btn" id="sCsv">Scarica i dati (CSV)</button><button class="btn ghost danger" id="sReset">Reset</button></div><span class="muted small">Il CSV contiene faccende, missioni fatte, punti, premi e spesa. "Reset" riporta l'app a come nuova.</span></div>
     <div class="field"><span class="lab">Schermata d'ingresso</span><label class="rst"><input type="checkbox" id="sIngresso" ${ingressoAttivo() ? "checked" : ""}> <span>Mostrala a ogni apertura su questo telefono</span></label></div>
     <div class="field"><span class="lab">Codice invito</span><div class="row-actions" style="align-items:center"><b style="user-select:all;-webkit-user-select:all;flex:1;letter-spacing:.08em">${esc(casa ? casa.codice : "")}</b><button class="btn sm" id="sCodice">Copia</button></div><span class="muted small">Mandalo a chi abita con te: lo scrive in "Entra con un codice" ed entra in questa casa. Gli altri non vedono i vostri dati.</span></div>
+    <div class="field"><span class="lab">Privacy</span><span class="muted small">I dati di ogni casa sono separati: un'altra casa non può leggerli. Chi gestisce l'app può però vedere tutto dal pannello del registro dati: email degli account, nomi, faccende e punteggi. Non c'è altro che venga raccolto.</span></div>
     <div class="field"><span class="lab">Versione</span><span class="muted small">Our little world ${VERSIONE_APP}</span></div>
     <div class="field"><span class="lab">Account</span><div class="row-actions" style="align-items:center"><span class="muted small" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(utente ? utente.email : "")}</span><button class="btn sm ghost" id="sEsci">Esci</button></div></div>
     <div class="sheet-actions"><button class="btn ghost" data-close>Chiudi</button><button class="btn prime" id="sSalva">Salva</button></div>`, sh => {
@@ -2881,6 +2882,7 @@ async function trovaCasa() {
 function chiediCasa() {
   schermata(`${stemma}<h2>La tua casa</h2>
     <p class="muted small">Crea una casa nuova, oppure entra in quella di chi abita con te usando il suo codice invito.</p>
+    <p class="muted small" style="margin-top:-6px">Privacy: i dati di ogni casa sono separati dalle altre, ma chi gestisce l'app può vederli dal pannello del registro dati (email, nomi, faccende, punteggi).</p>
     <div class="field"><label for="cNome">Nome della casa</label><input type="text" id="cNome" maxlength="40" placeholder="La nostra casa"></div>
     <button class="btn prime big" id="cCrea">Crea una nuova casa</button>
     <div class="field" style="margin-top:18px"><label for="cCodice">Codice invito</label><input type="text" id="cCodice" placeholder="GUFO-4821" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
