@@ -11,7 +11,10 @@
     "<": (a, b) => a < b, "<=": (a, b) => a <= b, ">": (a, b) => a > b, ">=": (a, b) => a >= b
   };
 
-  function creaStore(sb) {
+  /* casa = id della casa scelta: ogni lettura e scrittura porta la sua etichetta.
+     La separazione vera la fanno le regole RLS di Supabase; qui serve a non mescolare le case nella cache. */
+  function creaStore(sb, casa) {
+    if (!casa) throw new Error("Manca la casa");
     const cache = {};          // collezione -> Map(id -> dati)
     const caricamenti = {};    // collezione -> Promise
     const ascoltatori = new Set();
@@ -21,7 +24,7 @@
     async function carica(coll) {
       const m = new Map(), passo = 1000;
       for (let da = 0; ; da += passo) {
-        const { data, error } = await sb.from("docs").select("id,data").eq("coll", coll).range(da, da + passo - 1);
+        const { data, error } = await sb.from("docs").select("id,data").eq("casa_id", casa).eq("coll", coll).range(da, da + passo - 1);
         if (error) throw error;
         data.forEach(r => m.set(r.id, r.data));
         if (data.length < passo) break;
@@ -43,13 +46,14 @@
     let canale = null;
     function collegaTempoReale() {
       if (canale) sb.removeChannel(canale);
-      canale = sb.channel("olw-docs")
-        .on("postgres_changes", { event: "*", schema: "public", table: "docs" }, p => {
+      canale = sb.channel("olw-docs-" + casa)
+        .on("postgres_changes", { event: "*", schema: "public", table: "docs", filter: "casa_id=eq." + casa }, p => {
           if (p.eventType === "DELETE") {
             const o = p.old || {};
+            if (o.casa_id && o.casa_id !== casa) return;
             if (o.coll) locale(o.coll, o.id, null);
             else for (const c in cache) if (cache[c].has(o.id)) locale(c, o.id, null);
-          } else if (p.new && p.new.coll) locale(p.new.coll, p.new.id, p.new.data);
+          } else if (p.new && p.new.coll && p.new.casa_id === casa) locale(p.new.coll, p.new.id, p.new.data);
         })
         .subscribe();
     }
@@ -68,17 +72,17 @@
         id, path: coll + "/" + id,
         async get() { await assicura(coll); return istantanea(id, cache[coll].get(id)); },
         async set(dati) {
-          const { error } = await sb.from("docs").upsert({ coll, id, data: dati, updated_at: new Date().toISOString() });
+          const { error } = await sb.from("docs").upsert({ casa_id: casa, coll, id, data: dati, updated_at: new Date().toISOString() });
           if (error) throw error;
           locale(coll, id, copia(dati));
         },
         async update(patch) {
-          const { data, error } = await sb.rpc("doc_merge", { p_coll: coll, p_id: id, p_patch: patch });
+          const { data, error } = await sb.rpc("doc_merge", { p_casa: casa, p_coll: coll, p_id: id, p_patch: patch });
           if (error) throw error;
           locale(coll, id, data);
         },
         async delete() {
-          const { error } = await sb.from("docs").delete().eq("coll", coll).eq("id", id);
+          const { error } = await sb.from("docs").delete().eq("casa_id", casa).eq("coll", coll).eq("id", id);
           if (error) throw error;
           locale(coll, id, null);
         },
@@ -119,12 +123,13 @@
 
     /* Cancella in un colpo solo tutti i documenti di una collezione (serve al reset dei test). */
     async function svuota(coll) {
-      const { error } = await sb.from("docs").delete().eq("coll", coll);
+      const { error } = await sb.from("docs").delete().eq("casa_id", casa).eq("coll", coll);
       if (error) throw error;
       if (cache[coll]) { cache[coll] = new Map(); avvisa(coll); }
     }
 
     return {
+      casa,
       svuota,
       collection: name => Query(name),
       doc: path => { const i = path.lastIndexOf("/"); return Doc(path.slice(0, i), path.slice(i + 1)); },

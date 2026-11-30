@@ -143,7 +143,7 @@ const ICON = {
   pin: c => pix(["..aaa..", ".abbba.", ".abbba.", "..aaa..", "...a...", "...a...", "...a..."], { a: c, b: "#ece2cc" })
 };
 
-let db = null, me = null, winStart = 0, archiviando = false, sb = null, utente = null;
+let db = null, me = null, winStart = 0, archiviando = false, sb = null, utente = null, casa = null;
 const S = {
   config: null, faccende: [], comp: [], giocatori: {}, premi: [], riscatti: [], prodotti: [], spesa: [], sfide: {},
   loaded: { config: false, faccende: false, giocatori: false, comp: false },
@@ -201,7 +201,7 @@ function controllaLivello() {
 function errore(e) {
   console.error(e);
   const permesso = e && (e.code === "42501" || /row-level security|permission/i.test(e.message || ""));
-  toast(permesso ? "Questo account non è tra i membri della casa: aggiungi la sua email nella tabella membri di Supabase." : "Salvataggio non riuscito. Controlla la connessione e riprova.");
+  toast(permesso ? "Questo account non fa parte di questa casa. Esci e rientra con il codice invito." : "Salvataggio non riuscito. Controlla la connessione e riprova.");
 }
 
 /* ---------- Calcoli ---------- */
@@ -2137,6 +2137,7 @@ function apriImpostazioni() {
     <div class="field"><span class="lab">Crediti</span><button class="btn ghost" id="sCrediti">Chi ha disegnato i personaggi</button></div>
     <div class="field"><span class="lab">Dati</span><div class="row-actions"><button class="btn" id="sCsv">Scarica i dati (CSV)</button><button class="btn ghost danger" id="sReset">Reset</button></div><span class="muted small">Il CSV contiene faccende, missioni fatte, punti, premi e spesa. "Reset" riporta l'app a come nuova.</span></div>
     <div class="field"><span class="lab">Schermata d'ingresso</span><label class="rst"><input type="checkbox" id="sIngresso" ${ingressoAttivo() ? "checked" : ""}> <span>Mostrala a ogni apertura su questo telefono</span></label></div>
+    <div class="field"><span class="lab">Codice invito</span><div class="row-actions" style="align-items:center"><b style="flex:1;letter-spacing:.08em">${esc(casa ? casa.codice : "")}</b><button class="btn sm" id="sCodice">Copia</button></div><span class="muted small">Mandalo a chi abita con te: lo scrive in "Entra con un codice" ed entra in questa casa. Gli altri non vedono i vostri dati.</span></div>
     <div class="field"><span class="lab">Versione</span><span class="muted small">Our little world ${VERSIONE_APP}</span></div>
     <div class="field"><span class="lab">Account</span><div class="row-actions" style="align-items:center"><span class="muted small" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(utente ? utente.email : "")}</span><button class="btn sm ghost" id="sEsci">Esci</button></div></div>
     <div class="sheet-actions"><button class="btn ghost" data-close>Chiudi</button><button class="btn prime" id="sSalva">Salva</button></div>`, sh => {
@@ -2144,10 +2145,11 @@ function apriImpostazioni() {
     sh.querySelector("#sNotifiche").onclick = () => apriNotifiche();
     sh.querySelector("#sIngresso").onchange = e => { try { localStorage.setItem("olw-ingresso", e.target.checked ? "si" : "no"); } catch (x) {} toast(e.target.checked ? "La schermata d'ingresso comparirà all'apertura" : "L'app si aprirà direttamente nella dimora"); };
     sh.querySelector("#sCrediti").onclick = () => apriCrediti();
+    sh.querySelector("#sCodice").onclick = async () => { try { await navigator.clipboard.writeText(casa.codice); toast("Codice copiato: " + casa.codice); } catch (e) { toast("Il codice è " + casa.codice); } };
     sh.querySelector("#sCsv").onclick = () => esportaCsv();
     sh.querySelector("#sCat").onclick = () => apriSetup(true);
     sh.querySelector("#sReset").onclick = () => apriReset();
-    sh.querySelector("#sEsci").onclick = async () => { try { localStorage.removeItem("olw-hero"); } catch (e) {} await sb.auth.signOut(); location.reload(); };
+    sh.querySelector("#sEsci").onclick = async () => { try { localStorage.removeItem("olw-hero"); localStorage.removeItem("olw-casa"); } catch (e) {} await sb.auth.signOut(); location.reload(); };
     sh.querySelector("#sAdd").onclick = async () => {
       const r = sh.querySelector("#sStanza").value.trim(); if (!r) return;
       try { await db.doc("config/casa").update({ stanze: [...new Set([...(cfg.stanze || []), r])] }); toast("Stanza aggiunta: " + r); sh.querySelector("#sStanza").value = ""; } catch (e) { errore(e); }
@@ -2790,6 +2792,48 @@ function chiediNuovaPassword() {
   });
 }
 
+/* ---------- La casa: ognuno vede solo i dati della casa di cui fa parte ---------- */
+async function trovaCasa() {
+  const { data, error } = await sb.from("membri_casa").select("casa_id, casa(id, nome, codice)").eq("user_id", utente.id);
+  if (error) {
+    console.error(error);
+    schermata(`${stemma}<h2>Nessuna connessione</h2><p class="muted small">Non riesco a leggere la tua casa. Controlla la connessione e riapri l'app.</p><button class="btn prime big" id="cRiprova">Riprova</button>`, g => { g.querySelector("#cRiprova").onclick = () => location.reload(); });
+    return null;
+  }
+  const case_ = (data || []).map(r => r.casa).filter(Boolean);
+  if (!case_.length) { chiediCasa(); return null; }
+  let scelta = null;
+  try { scelta = localStorage.getItem("olw-casa"); } catch (e) {}
+  return case_.find(c => c.id === scelta) || case_[0];
+}
+
+function chiediCasa() {
+  schermata(`${stemma}<h2>La tua casa</h2>
+    <p class="muted small">Crea una casa nuova, oppure entra in quella di chi abita con te usando il suo codice invito.</p>
+    <div class="field"><label for="cNome">Nome della casa</label><input type="text" id="cNome" maxlength="40" placeholder="La nostra casa"></div>
+    <button class="btn prime big" id="cCrea">Crea una nuova casa</button>
+    <div class="field" style="margin-top:18px"><label for="cCodice">Codice invito</label><input type="text" id="cCodice" placeholder="GUFO-4821" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+    <button class="btn ghost" id="cEntra">Entra con un codice</button>
+    <p class="err" id="cErr" hidden></p>
+    <button class="linkbtn" id="cEsci">Esci da ${esc(utente.email || "questo account")}</button>`, g => {
+    const err = t => { const e = g.querySelector("#cErr"); e.textContent = t; e.hidden = !t; };
+    const entra = id => { try { localStorage.setItem("olw-casa", id); localStorage.removeItem("olw-hero"); } catch (e) {} location.reload(); };
+    g.querySelector("#cCrea").onclick = async () => {
+      const { data, error } = await sb.rpc("crea_casa", { p_nome: g.querySelector("#cNome").value.trim() });
+      if (error) return err("Non sono riuscita a creare la casa: " + error.message);
+      entra(data.id);
+    };
+    g.querySelector("#cEntra").onclick = async () => {
+      const codice = g.querySelector("#cCodice").value.trim();
+      if (!codice) return err("Scrivi il codice invito che ti hanno mandato.");
+      const { data, error } = await sb.rpc("entra_con_codice", { p_codice: codice });
+      if (error) return err(/non valido/i.test(error.message) ? "Codice non valido: controlla lettere e numeri." : "Qualcosa non ha funzionato: " + error.message);
+      entra(data.id);
+    };
+    g.querySelector("#cEsci").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  });
+}
+
 async function avvio() {
   const col = leggiCollegamento();
   if (!col) return chiediCollegamento();
@@ -2809,7 +2853,9 @@ async function avvio() {
   document.body.classList.remove("pre");
   $("#view").innerHTML = `<div class="notice fr-stone"><h2>Apertura della dimora…</h2><p class="muted small">Le candele si accendono.</p></div>`;
 
-  db = window.OLWStore.creaStore(sb);
+  casa = await trovaCasa();
+  if (!casa) return;
+  db = window.OLWStore.creaStore(sb, casa.id);
   winStart = inizioMese(Date.now() - 65 * DAY);
 
   if (!me) {
@@ -2817,8 +2863,8 @@ async function avvio() {
     catch (e) {
       console.error(e);
       if (e && (e.code === "42501" || /permission|security/i.test(e.message || ""))) {
-        $("#view").innerHTML = `<div class="notice fr-stone"><h2>Porta chiusa</h2><p class="muted small">L'account ${esc(utente.email)} non è tra i membri della casa. Aggiungi la sua email nella tabella <b>membri</b> di Supabase e riapri l'app.</p><button class="btn" id="xEsci">Esci</button></div>`;
-        $("#xEsci").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+        $("#view").innerHTML = `<div class="notice fr-stone"><h2>Porta chiusa</h2><p class="muted small">L'account ${esc(utente.email)} non fa parte di questa casa. Esci e rientra: potrai crearne una o entrare con un codice invito.</p><button class="btn" id="xEsci">Esci</button></div>`;
+        $("#xEsci").onclick = async () => { try { localStorage.removeItem("olw-casa"); } catch (x) {} await sb.auth.signOut(); location.reload(); };
         return;
       }
     }
