@@ -112,7 +112,7 @@ const LIVELLI_PRODOTTO = ["pieno", "metà", "quasi finito", "finito"];
 /* Un prodotto finito senza confezioni di scorta sparisce dallo scaffale: resta solo nella lista della spesa, e torna quando lo compri. */
 const sulloScaffale = p => !(p.livello === "finito" && !((p.scorta || 0) > 0));
 const XP_SOGLIE = [0, 200, 450, 750, 1100, 1500, 2000];
-const VERSIONE_APP = "3.45.5";
+const VERSIONE_APP = "3.46.0";
 const LV_ACC = 3; /* dal livello 3 il primo accessorio per animali è un regalo; gli altri si comprano */
 const PREZZO_ACC = { collare: 30, fiocco: 30, campanellino: 30, sciarpa: 40, medaglione: 40, occhiali: 40, strega: 50, corona: 60 };
 const LV_ANIMALE = 2; /* dal livello 2 il primo animale è un regalo; gli altri si comprano con le monete */
@@ -1920,12 +1920,14 @@ function apriProfilo(id, obbligatorio) {
   });
 }
 
+const FREQ_PRESET = [3, 7, 14, 30, 60, 90, 180, 365];
 function formFaccenda(f, modo) {
   const rs = [...stanze(), "Tutta la casa"];
   const oggi = new Date().toISOString().slice(0, 10);
   const tipo = f ? f.tipo : (modo === "extra" ? "occasionale" : "ricorrente");
   const titolo = modo === "extra" ? "Faccenda fuori lista" : f ? "Modifica faccenda" : "Nuova faccenda";
   const lastNow = f ? infoFaccenda(f, ultimeComp(), Date.now()).last : 0;
+  const freqIniz = f && f.freq ? f.freq : 7;
   apriSheet(`<h2>${titolo}</h2>
     ${modo === "extra" ? '<p class="muted small" style="margin:0">Se la faccenda è già nel registro, usa il suo pulsante Fatta: anche in anticipo, fa ripartire la scadenza.</p>' : ""}
     <div class="field"><label for="fNome">Nome</label><input type="text" id="fNome" name="nome" maxlength="60" value="${esc(f ? f.nome : "")}"></div>
@@ -1935,7 +1937,8 @@ function formFaccenda(f, modo) {
     <div class="field"><span class="lab">Sbatti</span>${radio("sbatti", [1, 2, 3, 4, 5].map(n => [n, n]), f ? f.sbatti : 3)}<span class="muted small">1 = nessun problema, 5 = farei qualsiasi altra cosa</span></div>
     ${modo === "extra" ? "" : `<div class="field"><span class="lab">Tipo</span>${radio("tipo", [["ricorrente", "Ricorrente"], ["occorrenza", "All'occorrenza"], ["occasionale", "Una volta"]], tipo)}</div>
     <div id="fRic" class="field${tipo === "ricorrente" ? "" : " bloccato"}">
-      <span class="lab">Ogni quanti giorni</span><span class="muted small" id="fRicNota"${tipo === "ricorrente" ? ' style="display:none"' : ""}>Bloccato: solo le faccende ricorrenti hanno una scadenza.</span>${radio("freqQ", [[3, "3"], [7, "7"], [14, "14"], [30, "30"], [60, "60"], [90, "90"], [180, "180"], [365, "365"]], f && f.freq ? f.freq : 7)}
+      <span class="lab">Ogni quanti giorni</span><span class="muted small" id="fRicNota"${tipo === "ricorrente" ? ' style="display:none"' : ""}>Bloccato: solo le faccende ricorrenti hanno una scadenza.</span>${radio("freqQ", [[3, "3"], [7, "7"], [14, "14"], [30, "30"], [60, "60"], [90, "90"], [180, "180"], [365, "365"], ["altro", "Altro…"]], FREQ_PRESET.includes(freqIniz) ? freqIniz : "altro")}
+      <div id="fFreqAltroBox" style="margin-top:6px${FREQ_PRESET.includes(freqIniz) ? ";display:none" : ""}"><label for="fFreqAltro" class="lab">Scrivi tu i giorni</label><input type="number" id="fFreqAltro" name="freqAltro" min="1" max="3650" inputmode="numeric" placeholder="es. 10" value="${FREQ_PRESET.includes(freqIniz) ? "" : freqIniz}"></div>
       <label for="fUlt" class="lab" style="margin-top:6px">Ultima volta fatta</label><input type="date" id="fUlt" name="ultima" value="${f && lastNow ? new Date(lastNow).toISOString().slice(0, 10) : oggi}" max="${oggi}">
     </div>`}
     <div class="preview"><span class="muted" id="fCat">Categoria</span><span class="pts num" id="fPts">0</span></div>
@@ -1946,7 +1949,7 @@ function formFaccenda(f, modo) {
       sh.querySelector("#fPts").textContent = m > 0 ? puntiBase(m, +val(sh, "diff"), s) + " punti" : "–";
       sh.querySelector("#fCat").textContent = "Categoria: " + CAT[categoria({ minuti: m, sbatti: s })].nome;
       const ric = sh.querySelector("#fRic");           /* i giorni restano visibili ma bloccati se la faccenda non è ricorrente */
-      if (ric) { const on = val(sh, "tipo") === "ricorrente"; ric.classList.toggle("bloccato", !on); ric.querySelectorAll("input").forEach(i => { i.disabled = !on; }); sh.querySelector("#fRicNota").style.display = on ? "none" : ""; }
+      if (ric) { const on = val(sh, "tipo") === "ricorrente"; ric.classList.toggle("bloccato", !on); ric.querySelectorAll("input").forEach(i => { i.disabled = !on; }); sh.querySelector("#fRicNota").style.display = on ? "none" : ""; const box = sh.querySelector("#fFreqAltroBox"); if (box) box.style.display = val(sh, "freqQ") === "altro" ? "" : "none"; }
     };
     sh.addEventListener("input", upd); sh.addEventListener("change", upd); upd();
     const del = sh.querySelector("#fDel");
@@ -1969,7 +1972,12 @@ function formFaccenda(f, modo) {
           chiudiSheet(); toast(`+${punti} punti per la faccenda extra`, { label: "Annulla", fn: () => annulla(cref.id) }); return;
         }
         const t = val(sh, "tipo");
-        dati.tipo = t; dati.freq = t === "ricorrente" ? +val(sh, "freqQ") : null;
+        let giorni = null;
+        if (t === "ricorrente") {
+          giorni = val(sh, "freqQ") === "altro" ? Number(sh.querySelector("#fFreqAltro").value) : +val(sh, "freqQ");
+          if (!Number.isInteger(giorni) || giorni < 1 || giorni > 3650) { err.textContent = "Scrivi ogni quanti giorni, con un numero intero da 1 a 3650."; err.hidden = false; return; }
+        }
+        dati.tipo = t; dati.freq = giorni;
         const u = sh.querySelector("#fUlt");
         if (t === "ricorrente" && u && u.value && u.value !== (lastNow ? new Date(lastNow).toISOString().slice(0, 10) : oggi)) { const d = Date.parse(u.value + "T12:00:00"); dati.base = d; dati.ultima = d; }
         if (f) await db.doc("faccende/" + f.id).update(dati);
